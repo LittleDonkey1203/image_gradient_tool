@@ -1,0 +1,24 @@
+# Python
+__pycache__/
+*.pyc
+
+# Build artifact (run build_cli.sh)
+xmage_cli
+xmage_cli.exe
+
+# Local test/scratch
+0.jpg
+19.jpg
+smoke.jpg
+aligned.jpg
+resized.jpg
+wide.jpg
+wide_out.jpg
+w2048.jpg
+w2048_out.jpg
+verify.csv
+smoke_params.csv
+verify_out/
+samples/
+samples_smoke/
+*.zip
