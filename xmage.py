@@ -133,6 +133,37 @@ def ensure_outdir_only():
     hdc('shell', f'mkdir -p {DEVICE_OUT_DIR}')
 
 
+_LD_PATH_CACHE = None
+
+
+def detect_ld_path():
+    """device 上 find libHuaweiImageEditor.so + libturbojpeg.so, 拼成 LD_LIBRARY_PATH.
+    photobrowser 的 bundle 路径带版本号 (v60100207, v60100669 等), 不能硬编码.
+    Mate 80 Pro 把两个 so 都放在 photobrowser 包里; Pura X 把它们分在 photobrowser + photos 两个包.
+    """
+    global _LD_PATH_CACHE
+    if _LD_PATH_CACHE is not None:
+        return _LD_PATH_CACHE
+    r = hdc('shell',
+            'find /data/app/el1/bundle/public '
+            '\\( -name libHuaweiImageEditor.so -o -name libturbojpeg.so \\) 2>/dev/null',
+            check=False)
+    dirs = []
+    seen = set()
+    for line in r.stdout.splitlines():
+        line = line.strip()
+        if not line.endswith('.so'): continue
+        d = line.rsplit('/', 1)[0]
+        # 优先 browserlibrary 目录, 其他相同 .so 跳过
+        if d in seen: continue
+        seen.add(d); dirs.append(d)
+    if not dirs:
+        raise RuntimeError('libHuaweiImageEditor.so / libturbojpeg.so 在设备上找不到 — 检查华为相册是否已安装')
+    _LD_PATH_CACHE = ':'.join(dirs)
+    print(f'[detect] LD_LIBRARY_PATH = {_LD_PATH_CACHE}')
+    return _LD_PATH_CACHE
+
+
 def reset_service():
     """kill image_process_host 让下一次 cli 调用拉起新 service 实例.
     根因: 单 service 实例只能成功 init XtCode/AIV ~16 次后 NPU 资源耗尽,
@@ -147,10 +178,9 @@ def run_one(t, T, S, L, out_local, quality=95):
     remote_out = f'{DEVICE_OUT_DIR}/t{t}_T{T}_S{S}_L{L}.jpg'
     # 避免拉到上一次的旧文件
     hdc('shell', f'rm -f {remote_out}', check=False)
-    # LD_LIBRARY_PATH 让 OHOS linker 全局找到 libturbojpeg.so (Photos 包内),
-    # 否则 libHuaweiImageEditor.so 的 DT_NEEDED 解析会间歇失败
-    ld = ('/data/app/el1/bundle/public/com.huawei.hmos.photobrowser/v60100669/browserlibrary/libs/arm64'
-          ':/data/app/el1/bundle/public/com.huawei.hmos.photos/libs/arm64')
+    # LD_LIBRARY_PATH 让 OHOS linker 全局找到 libturbojpeg.so + libHuaweiImageEditor.so.
+    # bundle 路径带版本号 (v60100207, v60100669 等), 第一次跑时自动 detect.
+    ld = detect_ld_path()
     cmd = (f'LD_LIBRARY_PATH={ld}:$LD_LIBRARY_PATH {DEVICE_CLI} -i {DEVICE_IN} -o {remote_out} '
            f'--type {t} -T {T} -S {S} -L {L} -q {quality}')
     # xmage_cli SIGSEGVs on exit — tolerate nonzero return as long as file is written
